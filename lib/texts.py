@@ -75,6 +75,12 @@ def group_cancelled_alert_body():
             "请查看会话里是否已有首段,需要时让我完整补发。")
 
 
+# ---- Stop hook 语言提醒(经 CC 的 block 决定交给 AI;不发到 Slack)----
+LANGUAGE_REMINDER = (
+    "[slack-bridge 语言提醒] 会话里最近一条消息不是英文,而你这轮的回复几乎全是英文,"
+    "这一版还没有转发到 Slack。请确认回复语言:应该用对方的语言,就用那种语言把这一轮的完整回复重新写一遍;"
+    "确实该用英文(例如对方要求用英文),就把原回复原样再输出一遍。你接下来的输出会照常转发。")
+
 # ---- bind 回复 banner(UX 提醒,非安全控制)----
 BIND_BANNER = (
     "本 session 已进入 build-in-public 桥接:每轮最终输出会自动转发到绑定的 Slack 会话。\n"

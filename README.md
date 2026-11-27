@@ -117,6 +117,12 @@ python3 …/bridgectl.py probe --chat-id C0TESTCHAN --write-config
 - 发文件:`python3 …/bin/sendfilectl.py --path /abs/file [--title …] [--comment …]` 把本机文件上传并分享到本 session
   绑定的会话(同款门控;20MB 上限;见 `skills/bridge/SKILL.md`「发文件」)。
 - `/slack-bridge:bridge unbind` 立即解绑(敏感操作前的逃生门);随时可 rebind。
+- **回复语言提醒**(v0.3.0,移植自 feishu-bridge):Stop hook 转发前查一次——本绑定最近一条语言明确的投递
+  (owner 或被批准/白名单成员;「A」「可以」这类看不出语言的跳过、往前找,最多 20 条)不是英文,而本轮回复几乎全是英文
+  (去掉代码块/行内代码/链接路径/带 `_` `.` 的标识符后,非英文字母占比 <10% 且字母数 ≥40)→ 本轮**不转发**,经 CC 的
+  Stop `decision:block` 把提醒交给 agent,让它确认或用对方语言重写;续写那次(`stop_hook_active`)不再查,每轮至多提醒
+  一次,会话里只出现续写后的那版。只查「非英文提问 → 英文回复」一个方向;拉丁字母书写的非英文(法/德/西/越…)不覆盖;
+  检查出错 → 照常转发。终端里直接输入的指令不在投递表里,不参与判定。实现在 `lib/langcheck.py` + `hooklib._language_reminder`。
 
 手动运维命令(任意 cwd):
 
@@ -199,6 +205,8 @@ python3 …/bridgectl.py probe --chat-id C0TESTCHAN --write-config
 - 其它阻断型 Stop hook 共存时,同一 turn 可能触发多次 Stop → 普通 turn 有重复转发组风险(bind turn 有链闩保护);
   `preflight` 会列出 `foreign_stop_hooks`。
 - 页脚里的 tokens/model 来自 transcript,可能滞后约一 turn;effort 取当前值。
+- 语言提醒:提醒后若续写被中断或出 API 错误,首版不会补发;回复里不加代码块直接贴大段英文日志可能被误判为英文;
+  以英文为主但带一句中文的回复不会提醒。
 - 开发时原地改代码但不改 plugin 版本 → bind 前置的 code-identity 检查察觉不到旧 daemon,需自己 `status` 看 `daemon.pid` 后 kill。
 - daemon 冷启动窗口的 ensure 竞态只是缩窗 + 可观测(`startup=stopping`),非根治;bind 遇 `in_progress` 重跑即可。
 - 桌面通知 `osascript` rc=0 ≠ 用户看见(通知权限/专注模式挂在 osascript 上)。
