@@ -190,7 +190,9 @@ class TestOpFor:
                 "body": None, "op_method": None, "op_target": None, "op_thread_ts": None, "op_payload_kind": None,
                 "had_unknown": 0, "attempt_count": 0, "state": "pending", "card_message_id": None}
         f = lambda **kw: outbound.op_for(dict(base, **kw), cfg)  # noqa: E731
-        assert f(kind="session_turn") == (PM, CHAT, None, "markdown_text")
+        # session_turn:reply_to = 线程(sayctl --thread);Stop hook 入队恒为 NULL → 顶层(contracts §12 v0.4.0)
+        assert f(kind="session_turn") == (PM, CHAT, "1.1", "markdown_text")
+        assert f(kind="session_turn", reply_to=None) == (PM, CHAT, None, "markdown_text")
         assert f(kind="lifecycle_notice") == (PM, CHAT, None, "text")            # 顶层,忽略 reply_to
         assert f(kind="inbound_notice") == (PM, CHAT, "1.1", "text")
         assert f(kind="unsupported_notice") == (PM, CHAT, "1.1", "text")

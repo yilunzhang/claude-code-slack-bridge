@@ -401,6 +401,16 @@ ListenerCore(...) / InstanceFollower(...)                          # 不变
 
 ## 12. 实现偏差记录(WP5 汇总;正文不改,偏差只在此登记)
 
+- **2026-12-03 静默模式 + `sayctl`(v0.4.0,移植自 feishu-bridge v1.8.0)**:
+  - `quiet.json`(`{"chat_ids":[…]}`)里的会话,Stop hook 不入队 session_turn(返回 `suppressed, reason=quiet`,
+    语言提醒也不查;判定位置在 instance/empty 检查之后,bind 握手/闩/tombstone 不受影响);listener 给每条投递加
+    `quiet_hint`;`bind_prepare` 对静默会话返回 `BIND_BANNER_QUIET`。文件缺失/损坏 = 不静默。
+  - `sayctl` 是**入队**而非直发,I2 的直发例外集合不变:job = `kind='session_turn'`,键 `say:<group>:<i>`,
+    `reply_to` = 线程 thread_ts(`--thread <message_id>` 经 inbox 的 `reply_thread_ts` 解析,须是本绑定会话的消息),
+    不带页脚。§1 表 session_turn 的 `op_thread_ts` 由「恒 NULL」改为「= `reply_to`」(Stop hook 入队恒为 NULL,
+    行为不变);冻结、核验(有线程 → `conversations.replies`)、组内/跨组排序、cap、告警全按 session_turn 原规则。
+    身份门 = `CLAUDE_CODE_SESSION_ID` + CC 实例 + active 绑定三元组(与 notify 同);出站门由 daemon 发送时把关。
+
 - **2026-09-24 新增直发例外 `sendfilectl`**(I2 的例外集合扩为 notify / StopFailure / sendfilectl / probe):
   把本机文件上传并分享到本 session 绑定会话;门与 notify 完全同款,实现上把 `run_notify` 的步骤 2–8c 抽成
   `notify.open_gated_context`(两者共用,顺序与拒绝原因不变)。传输:`files.getUploadURLExternal` →

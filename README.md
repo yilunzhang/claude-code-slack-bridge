@@ -1,7 +1,8 @@
 # slack-bridge — Slack ↔ 本地 Claude Code session 绑定桥(Claude Code plugin)
 
 把一个正在跑的本地 Claude Code(CC)session 与一个 Slack 会话(频道 / 私有频道 / owner 自己的 DM)**一一绑定**:
-会话里 @bot 的消息(DM 无需 @)投递进 session 作为指令;session 每 turn 的最终输出自动转发回会话;owner 的消息
+会话里 @bot 的消息(DM 无需 @)投递进 session 作为指令;session 每 turn 的最终输出默认自动转发回会话(可按会话开静默模式,
+改由 agent 用 `sayctl` 按需发);owner 的消息
 直投,其他成员的消息由 owner 在 Slack 里点按钮审批;`/slack-bridge:notify` 可主动 @owner 推送 blocker;
 一轮因 API 错误结束时 StopFailure hook 自动告警。多个 session 可各绑不同会话;bind 可在 session 半途进行;
 启动 Claude Code 不需要任何特殊参数。
@@ -34,6 +35,7 @@ Slack ──Socket Mode WS── bin/slack_consumer.py(daemon 子进程;slack_sd
     出站:outbound_jobs 状态机 → chat.postMessage / chat.update / reactions.add;结果不确定只核验,最多自动重发一次
     门:FingerprintGate(每 tick stat tokens.json,变了就重验 auth.test;门控结果绑定凭据版本)
               ▲ hooks:Stop/SessionEnd 只写库;StopFailure / notify / sendfilectl 直发(同款门控)
+              ▲ sayctl(静默模式的回复)只入队 session_turn,由 daemon 发
               ▼ listener(plugin monitor,跟随本 CC 实例)领取 deliveries → NDJSON 进 session
 ```
 
@@ -117,6 +119,16 @@ python3 …/bridgectl.py probe --chat-id C0TESTCHAN --write-config
 - 发文件:`python3 …/bin/sendfilectl.py --path /abs/file [--title …] [--comment …]` 把本机文件上传并分享到本 session
   绑定的会话(同款门控;20MB 上限;见 `skills/bridge/SKILL.md`「发文件」)。
 - `/slack-bridge:bridge unbind` 立即解绑(敏感操作前的逃生门);随时可 rebind。
+- **静默模式**(v0.4.0,移植自 feishu-bridge v1.8.0):`bridgectl quiet on|off|status` 作用于本 session 绑定的会话。
+  开着时 Stop hook 不转发每轮输出(语言提醒也不查),接收照常;审批卡、👀 回执、系统通知、notify、StopFailure 告警照旧。
+  按会话记在 `quiet.json`,与白名单一样长期保存、每次判定读盘;文件缺失或损坏 = 不静默。开着时每条投递带 `quiet_hint`,
+  agent 要回复就用 `sayctl` 发(会话顶层,或 `--thread <message_id>` 回到那条消息的线程里)。Slack 里的开关指令只认 owner。
+  已知边界:开关作用于执行那一刻本 session 绑定的会话 —— Slack 里下了开关指令、agent 还没执行就换绑到别的会话,
+  会改到新会话(命令输出写明改的是哪个会话)。
+- `sayctl`:飞书桥那边 agent 直接用 lark-cli 发;这边 agent 不接触 token,所以给了一条**经 daemon 出站队列**的路:
+  入队的是与每轮转发同款的 `session_turn` job(分块、按组排序、核验与至多一次重发、`unconfirmed` 诚实终态、冷却节流全复用),
+  只多了可选的线程(`reply_to` → `op_thread_ts`)、不带页脚、幂等键前缀 `say:`。**不是新的直发例外**。
+  入队后最多等 20 秒(`--wait`),`sent` = `true` / `false` / `"unknown"` / `"queued"`。
 - **回复语言提醒**(v0.3.0,移植自 feishu-bridge):Stop hook 转发前查一次——本绑定最近一条语言明确的投递
   (owner 或被批准/白名单成员;「A」「可以」这类看不出语言的跳过、往前找,最多 20 条)不是英文,而本轮回复几乎全是英文
   (去掉代码块/行内代码/链接路径/带 `_` `.` 的标识符后,非英文字母占比 <10% 且字母数 ≥40)→ 本轮**不转发**,经 CC 的
@@ -135,6 +147,8 @@ python3 …/bridgectl.py probe --chat-id C0TESTCHAN --write-config
 | `bridgectl probe/doctor --chat-id C…` | 能力探测 / + daemon 健康 |
 | `bridgectl allow list\|add\|remove --chat-id C… --user-id U…` | 成员直投白名单(chat+user 双精确匹配) |
 | `notifyctl < body.md` | 给本 session 绑定会话发 @owner 通知(见 `skills/notify/SKILL.md`) |
+| `bridgectl quiet on\|off\|status` | 静默模式开关(本 session 绑定的会话;按会话长期保存在 `quiet.json`) |
+| `sayctl [--thread <message_id>] <<'MSG' … MSG` | 往本 session 绑定会话发一条消息(静默模式下的回复途径;经 daemon 队列) |
 | `sendfilectl --path /abs/file [--title …] [--comment …]` | 把本机文件上传并分享到本 session 绑定会话(`files.getUploadURLExternal` → 上传 → `files.completeUploadExternal`;同款门控) |
 
 ## 数据目录与文件
@@ -146,6 +160,7 @@ python3 …/bridgectl.py probe --chat-id C0TESTCHAN --write-config
 | `config.json`(0600) | 指纹 `team_id bot_user_id bot_id app_id owner_user_id` + 可选 `owner_dm_id markdown_mode consumer_python chat_allowlist`。bootstrap 写;运行时只经 `set_persist` 改单键(probe 写 `markdown_mode`,open-dm 写 `owner_dm_id`)。daemon 每 tick 重读 |
 | `tokens.json`(0600) | `{"bot_token":"xoxb-…","app_token":"xapp-…"}`。**daemon 的唯一真相**:版本 = `mtime_ns:sha256[:16]`;权限非 0600 → 拒读(fail-closed) |
 | `allowlist.json` | 成员直投白名单 |
+| `quiet.json` | 开着静默模式的会话(`{"chat_ids": [...]}`);agent 经 `bridgectl quiet` 改写,Stop hook 与 listener 每次判定读盘 |
 | `bridge.db` | SQLite(WAL):bindings / slack_events / inbox / pendings / deliveries / outbound_jobs / daemon_state… |
 | `bridge.lock` `ensure.lock` `bootstrap.lock` | flock:daemon 单例 / ensure 单飞 / bootstrap 互斥 |
 | `daemon.log` `hook_drops.log` | daemon 日志(5MB 轮转)/ hook fail-closed 记录(固定文案,不含正文) |

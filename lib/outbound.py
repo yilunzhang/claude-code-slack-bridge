@@ -56,7 +56,8 @@ def op_for(job_view, cfg):
         mode = cfg.get("markdown_mode") if hasattr(cfg, "get") else None
         if mode not in ("markdown_text", "text"):
             mode = constants.MARKDOWN_MODE_DEFAULT
-        return ("chat.postMessage", chat_id, None, mode)
+        # reply_to:Stop hook 的每轮转发恒为 None(顶层);sayctl 指定线程时 = 该线程的 thread_ts。
+        return ("chat.postMessage", chat_id, reply_to, mode)
     if kind == "lifecycle_notice":
         return ("chat.postMessage", chat_id, None, "text")
     if kind in ("inbound_notice", "unsupported_notice"):

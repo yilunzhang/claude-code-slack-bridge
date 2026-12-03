@@ -49,6 +49,12 @@ def allowlist_path():
     return data_dir() / "allowlist.json"
 
 
+def quiet_path():
+    """静默模式名单(`{"chat_ids": [...]}`):在名单里的会话,每轮输出不自动转发。与白名单一样
+    独立于 config.json,由 agent 的 `bridgectl quiet` 改写,Stop hook / listener 每次判定读盘。"""
+    return data_dir() / "quiet.json"
+
+
 def lock_path():
     return data_dir() / "bridge.lock"
 

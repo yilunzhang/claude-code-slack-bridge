@@ -4,7 +4,7 @@
 - 心跳即租约:CAS 带我的 epoch,rowcount=0 → 被接管 exit。
 - 领取:短 IMMEDIATE 事务;**提交后**才 print(flush);stdout 永远在事务外。
 - daemon 自愈:flock 可得=daemon 死 → singleflight+退避 ensure-daemon;连续失败才一条固定 daemon_alert。"""
-from . import constants, db, procs, util
+from . import constants, db, procs, quietmode, texts, util
 
 DAEMON_CHECK_INTERVAL_MS = 10_000
 ENSURE_BACKOFF_START_MS = 5_000
@@ -146,6 +146,8 @@ class ListenerCore:
         line = {"type": "slack_message", "delivery_seq": d["delivery_seq"]}
         line.update(payload)
         line.setdefault("message_id", d["message_id"])
+        if quietmode.is_quiet(line.get("chat_id")):
+            line["quiet_hint"] = texts.QUIET_HINT
         return line
 
     # ------------------------------------------------------------------

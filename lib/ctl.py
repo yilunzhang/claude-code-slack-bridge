@@ -13,7 +13,7 @@ import sys
 import time
 
 from . import config as configmod
-from . import constants, db, lifecycle, paths, procs, texts
+from . import constants, db, lifecycle, paths, procs, quietmode, texts
 from .slackapi import DaemonStateCooldownStore, InMemoryCooldownStore, SlackClient
 
 USER_ID_RE = re.compile(r"[UW][A-Z0-9]{2,32}")
@@ -305,7 +305,8 @@ def bind_prepare(conn, cfg, clock, prober, chat_id, chat_name, cwd, start_pid):
     return {
         "binding_id": res["binding_id"],
         "marker": res["marker"],
-        "banner": texts.BIND_BANNER,
+        "banner": texts.BIND_BANNER_QUIET if quietmode.is_quiet(chat_id) else texts.BIND_BANNER,
+        "quiet": quietmode.is_quiet(chat_id),
         "listener_cmd": listener_cmd,
         "chat_id": chat_id,
         "chat_name": chat_name,
@@ -398,6 +399,7 @@ def status_report(conn, cfg, clock):
         "last_exit_rc": db.get_state(conn, f"consumer_{k}_last_exit_rc"),
     }
     bindings = []
+    quiet_ids = set(quietmode.load_chat_ids())
     for b in conn.execute(
             "SELECT * FROM bindings ORDER BY binding_seq DESC LIMIT 20").fetchall():
         bindings.append({
@@ -405,6 +407,7 @@ def status_report(conn, cfg, clock):
             "chat": b["chat_name"] or b["chat_id"],
             "chat_id": b["chat_id"],
             "status": b["status"],
+            "quiet": b["chat_id"] in quiet_ids,
             "phase": b["bind_phase"],
             "close_reason": b["close_reason"],
             "session": (b["session_id"] or "")[:8] or None,
